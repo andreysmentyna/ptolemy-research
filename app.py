@@ -1067,64 +1067,35 @@ def visual_segments_trace(segments, name, color, width=5, dash="solid"):
     return go.Scatter(
         x=xs[:6], y=ys[:6], mode="lines", name=name,
         line=dict(color=color, width=width, dash=dash),
-        hoverinfo="skip", showlegend=False,
+        hovertemplate=f"<b>{name}</b><extra></extra>",
+        showlegend=False,
     )
 
 
-def visual_labels_trace(items, name="Обозначения", size=16):
-    """Показывает крупные подписи на контрастных светлых плашках.
+def visual_labels_trace(items, name="Обозначения", size=13):
+    """Оставляет слой подписей пустым, чтобы текст не закрывал геометрию.
 
-    Раньше подписи располагались непосредственно поверх цветных отрезков
-    обычным текстом. На небольшом экране тонкие линии пересекали буквы,
-    а мелкий шрифт было трудно прочитать.
+    В предыдущем варианте крупные подписи с белыми прямоугольными плашками
+    располагались непосредственно на сторонах треугольников. Когда несколько
+    сторон сходились в одной точке или совпадали после совмещения, плашки
+    перекрывали друг друга и закрывали важные участки линий.
 
-    Теперь каждая подпись — это текст поверх белого квадратного маркера
-    с цветной рамкой. Маркер создаёт непрозрачный фон под буквами и
-    закрывает линию непосредственно под подписью, поэтому текст не теряется.
+    Поэтому в новой версии подписи длин сторон вынесены из области чертежа
+    в отдельную цветовую легенду под анимацией. Сами совпадающие отрезки
+    остаются хорошо видимыми, а их названия доступны при наведении мыши.
 
-    Размер плашки подбирается по длине подписи: коротким обозначениям
-    вроде «Aa» достаточно небольшой плашки, а «ba = ab» получает более широкую.
-    Сохраняем ровно 12 позиций во всех кадрах: это важно для анимации Plotly.
+    Эта функция сохраняет пустой текстовый слой фиксированного размера,
+    поскольку анимация Plotly использует одинаковое число слоёв в каждом кадре.
     """
-    # Сначала приводим список к фиксированной длине 12 элементов.
-    items = list(items)[:12]
-    while len(items) < 12:
-        items.append((None, None, "", "#333333"))
-
-    # Извлекаем координаты, тексты и цвета подписей в отдельные массивы.
-    xs = [item[0] for item in items]
-    ys = [item[1] for item in items]
-    labels = [item[2] for item in items]
-    colors = [item[3] for item in items]
-
-    # Рассчитываем размер белой плашки по длине текста.
-    # Ограничение сверху не позволяет очень длинной подписи закрыть весь чертёж.
-    marker_sizes = [
-        max(30, min(66, 17 + 7 * len(label))) if label else 1
-        for label in labels
-    ]
-
+    count = 12
     return go.Scatter(
-        x=xs,
-        y=ys,
-        text=labels,
-        # Маркер рисуется вместе с текстом: белый квадрат служит подложкой.
-        mode="markers+text",
-        textposition="middle center",
-        # Минимальный шрифт — 16 pt, чтобы подписи оставались читаемыми.
-        textfont=dict(
-            size=max(16, size),
-            color=colors,
-            family="Arial",
-        ),
-        marker=dict(
-            symbol="square",
-            size=marker_sizes,
-            color=["rgba(255,255,255,0.97)"] * 12,
-            line=dict(color=colors, width=2),
-        ),
-        showlegend=False,
+        x=[None] * count,
+        y=[None] * count,
+        text=[""] * count,
+        mode="text",
+        textfont=dict(size=13, family="Arial"),
         hoverinfo="skip",
+        showlegend=False,
     )
 
 
@@ -1141,8 +1112,8 @@ def visual_point_labels_trace(points, names):
         text=labels[:4],
         mode="markers+text",
         textposition="top center",
-        marker=dict(size=9, color="#1769AA"),
-        textfont=dict(size=16, color="#174A75", family="Arial"),
+        marker=dict(size=7, color="#1769AA", opacity=0.0),
+        textfont=dict(size=13, color="#174A75", family="Arial"),
         showlegend=False,
         hoverinfo="skip",
     )
@@ -1474,9 +1445,9 @@ def visual_animation_figure(geometry):
 
     fig.update_layout(
         title=titles[0],
-        height=720,
+        height=650,
         template="plotly_white",
-        margin=dict(l=30, r=30, t=85, b=125),
+        margin=dict(l=25, r=25, t=75, b=115),
         showlegend=False,
         xaxis=dict(range=x_range, scaleanchor="y", scaleratio=1, visible=False),
         yaxis=dict(range=y_range, visible=False),
@@ -1582,9 +1553,9 @@ def tab_visual_proof():
 
     st.caption(
         "Нажмите «Воспроизвести» под рисунком, чтобы запустить анимацию. "
-        "Можно остановить её кнопкой «Пауза» или вручную выбрать любой этап ползунком. "
-        "Подписи сторон показаны на светлых плашках с цветной рамкой, чтобы их "
-        "можно было различать даже поверх совмещённых отрезков."
+        "Можно остановить её кнопкой «Пауза» или вручную выбрать этап ползунком. "
+        "Подписи длин вынесены из чертежа в цветовую легенду ниже, поэтому "
+        "линии и углы остаются открытыми и не перекрываются текстом."
     )
 
     fig = visual_animation_figure(geometry)
@@ -1602,6 +1573,47 @@ def tab_visual_proof():
             },
         },
         key="visual_proof_animation",
+    )
+
+    # Подписи сторон размещены под анимацией, а не поверх отрезков.
+    # Цвета легенды совпадают с цветами линий на каждом этапе.
+    st.markdown("#### Цветовая легенда равных отрезков")
+    legend_row_1 = st.columns(3)
+    legend_items_1 = [
+        ("#2563EB", "ba = ab", "Совмещаемые стороны первого и второго треугольников"),
+        ("#159447", "ca = ac", "Диагональ первого и сторона третьего треугольника"),
+        ("#E28A18", "cb = bc", "Диагональ второго и сторона третьего треугольника"),
+    ]
+    for column, (color, label, explanation) in zip(legend_row_1, legend_items_1):
+        with column:
+            st.markdown(
+                f"<span style='display:inline-block;width:14px;height:14px;"
+                f"background:{color};border-radius:3px;margin-right:7px;"
+                f"vertical-align:middle'></span><b>{label}</b>",
+                unsafe_allow_html=True,
+            )
+            st.caption(explanation)
+
+    st.markdown("#### Оставшиеся отрезки")
+    legend_row_2 = st.columns(3)
+    legend_items_2 = [
+        ("#C62828", "Aa = a·A"),
+        ("#8E44AD", "Bb = b·B"),
+        ("#B7791F", "Cc = c·C"),
+    ]
+    for column, (color, label) in zip(legend_row_2, legend_items_2):
+        with column:
+            st.markdown(
+                f"<span style='display:inline-block;width:14px;height:14px;"
+                f"background:{color};border-radius:3px;margin-right:7px;"
+                f"vertical-align:middle'></span><b>{label}</b>",
+                unsafe_allow_html=True,
+            )
+
+    st.info(
+        "В первом кадре обозначения исходных сторон такие: "
+        "a = PQ, b = QR, A = RS, B = SP; диагонали c = QS и C = PR. "
+        "В последующих кадрах цвет показывает, какие произведения длин совпадают."
     )
 
     # Показываем три остаточные длины в исходном масштабе (не в масштабе рисунка).
