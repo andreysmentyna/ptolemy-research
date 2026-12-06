@@ -1071,24 +1071,58 @@ def visual_segments_trace(segments, name, color, width=5, dash="solid"):
     )
 
 
-def visual_labels_trace(items, name="Обозначения", size=12):
-    """Показывает подписи в точках: каждый элемент (x, y, text, color)."""
-    if not items:
-        return go.Scatter(
-            x=[None] * 12, y=[None] * 12, text=[""] * 12,
-            mode="text", showlegend=False, hoverinfo="skip",
-        )
-    # Заполняем до фиксированной длины, чтобы Plotly легче анимировал кадры.
+def visual_labels_trace(items, name="Обозначения", size=16):
+    """Показывает крупные подписи на контрастных светлых плашках.
+
+    Раньше подписи располагались непосредственно поверх цветных отрезков
+    обычным текстом. На небольшом экране тонкие линии пересекали буквы,
+    а мелкий шрифт было трудно прочитать.
+
+    Теперь каждая подпись — это текст поверх белого квадратного маркера
+    с цветной рамкой. Маркер создаёт непрозрачный фон под буквами и
+    закрывает линию непосредственно под подписью, поэтому текст не теряется.
+
+    Размер плашки подбирается по длине подписи: коротким обозначениям
+    вроде «Aa» достаточно небольшой плашки, а «ba = ab» получает более широкую.
+    Сохраняем ровно 12 позиций во всех кадрах: это важно для анимации Plotly.
+    """
+    # Сначала приводим список к фиксированной длине 12 элементов.
     items = list(items)[:12]
     while len(items) < 12:
         items.append((None, None, "", "#333333"))
+
+    # Извлекаем координаты, тексты и цвета подписей в отдельные массивы.
+    xs = [item[0] for item in items]
+    ys = [item[1] for item in items]
+    labels = [item[2] for item in items]
+    colors = [item[3] for item in items]
+
+    # Рассчитываем размер белой плашки по длине текста.
+    # Ограничение сверху не позволяет очень длинной подписи закрыть весь чертёж.
+    marker_sizes = [
+        max(30, min(66, 17 + 7 * len(label))) if label else 1
+        for label in labels
+    ]
+
     return go.Scatter(
-        x=[item[0] for item in items],
-        y=[item[1] for item in items],
-        text=[item[2] for item in items],
-        mode="text",
+        x=xs,
+        y=ys,
+        text=labels,
+        # Маркер рисуется вместе с текстом: белый квадрат служит подложкой.
+        mode="markers+text",
         textposition="middle center",
-        textfont=dict(size=size, color=[item[3] for item in items], family="Arial"),
+        # Минимальный шрифт — 16 pt, чтобы подписи оставались читаемыми.
+        textfont=dict(
+            size=max(16, size),
+            color=colors,
+            family="Arial",
+        ),
+        marker=dict(
+            symbol="square",
+            size=marker_sizes,
+            color=["rgba(255,255,255,0.97)"] * 12,
+            line=dict(color=colors, width=2),
+        ),
         showlegend=False,
         hoverinfo="skip",
     )
@@ -1108,7 +1142,7 @@ def visual_point_labels_trace(points, names):
         mode="markers+text",
         textposition="top center",
         marker=dict(size=9, color="#1769AA"),
-        textfont=dict(size=13, color="#174A75"),
+        textfont=dict(size=16, color="#174A75", family="Arial"),
         showlegend=False,
         hoverinfo="skip",
     )
@@ -1440,9 +1474,9 @@ def visual_animation_figure(geometry):
 
     fig.update_layout(
         title=titles[0],
-        height=660,
+        height=720,
         template="plotly_white",
-        margin=dict(l=25, r=25, t=75, b=115),
+        margin=dict(l=30, r=30, t=85, b=125),
         showlegend=False,
         xaxis=dict(range=x_range, scaleanchor="y", scaleratio=1, visible=False),
         yaxis=dict(range=y_range, visible=False),
@@ -1548,7 +1582,9 @@ def tab_visual_proof():
 
     st.caption(
         "Нажмите «Воспроизвести» под рисунком, чтобы запустить анимацию. "
-        "Можно остановить её кнопкой «Пауза» или вручную выбрать любой этап ползунком."
+        "Можно остановить её кнопкой «Пауза» или вручную выбрать любой этап ползунком. "
+        "Подписи сторон показаны на светлых плашках с цветной рамкой, чтобы их "
+        "можно было различать даже поверх совмещённых отрезков."
     )
 
     fig = visual_animation_figure(geometry)
