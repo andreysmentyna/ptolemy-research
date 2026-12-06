@@ -1,11 +1,12 @@
 """Геометрическая лаборатория: веб-версия исследовательского проекта.
 
-Пять разделов:
-1. Теорема Птолемея.
-2. Неравенство Птолемея.
-3. Перемещение четвёртой вершины и график Δ(x_D).
-4. Теорема Пифагора как частный случай.
-5. Геометрические выводы формул синуса суммы и разности.
+Шесть разделов:
+1. Визуальное доказательство теоремы Птолемея — анимация трёх масштабированных треугольников.
+2. Теорема Птолемея.
+3. Неравенство Птолемея.
+4. Перемещение четвёртой вершины и график Δ(x_D).
+5. Теорема Пифагора как частный случай.
+6. Геометрические выводы формул синуса суммы и разности.
 
 Локальный запуск: python -m streamlit run app.py
 Облачный запуск: Streamlit Community Cloud.
@@ -747,10 +748,885 @@ def tab_trigonometry():
 
 
 # ============================================================
-# 8. ГЛАВНОЕ МЕНЮ: ПЯТЬ РАЗДЕЛОВ
+# ДОПОЛНИТЕЛЬНЫЕ ФУНКЦИИ ДЛЯ ВИЗУАЛЬНОГО ДОКАЗАТЕЛЬСТВА
+# ============================================================
+
+def visual_midpoint(point_a, point_b):
+    """Координаты середины отрезка — используем для размещения подписей."""
+    return ((point_a[0] + point_b[0]) / 2.0, (point_a[1] + point_b[1]) / 2.0)
+
+
+def visual_random_cyclic_quad():
+    """Создаёт выпуклый четырёхугольник P-Q-R-S на одной окружности.
+
+    Минимальный промежуток между соседними углами не даёт случайно
+    получить почти совпавшие вершины и слишком узкие треугольники.
+    """
+    radius = random.uniform(3.5, 5.5)
+    cx, cy = random.uniform(-0.5, 0.5), random.uniform(-0.5, 0.5)
+    for _ in range(500):
+        angles = sorted(random.sample(range(360), 4))
+        gaps = [
+            angles[i + 1] - angles[i] for i in range(3)
+        ] + [360 - angles[-1] + angles[0]]
+        if min(gaps) >= 20:
+            break
+    return [
+        (cx + radius * math.cos(math.radians(t)),
+         cy + radius * math.sin(math.radians(t)))
+        for t in angles
+    ]
+
+
+def visual_random_noncyclic_quad():
+    """Создаёт выпуклый невписанный четырёхугольник с заметным Δ > 0.
+
+    Берём четыре луча, направленные под углами 90 градусов друг к другу,
+    и выбираем для вершин разные радиусы. Такой порядок даёт выпуклый
+    четырёхугольник, а неодинаковые радиусы обычно нарушают цикличность.
+    Дополнительно проверяем выпуклость и требуем заметное строгое неравенство.
+    Это также не позволяет окружности через первые три точки становиться
+    чрезмерно большой и теряться за границами исходного рисунка.
+    """
+    for _ in range(3000):
+        rotation = random.uniform(0, 2 * math.pi)
+        radii = [random.uniform(2.0, 6.0) for _ in range(4)]
+        points = [
+            (radii[i] * math.cos(rotation + i * math.pi / 2),
+             radii[i] * math.sin(rotation + i * math.pi / 2))
+            for i in range(4)
+        ]
+        hull = convex_hull_indices(points)
+        if len(hull) != 4:
+            continue
+        ordered = [points[index] for index in hull]
+        data = ptolemy_data(ordered)
+        if data["delta"] > 1e-3 * max(1.0, data["right"]):
+            circle = circumcircle_three(*ordered[:3])
+            if circle is not None:
+                center, radius = circle
+                width = max(
+                    max(p[0] for p in ordered) - min(p[0] for p in ordered),
+                    max(p[1] for p in ordered) - min(p[1] for p in ordered),
+                )
+                if radius < 3 * width:
+                    return ordered
+
+    # Резервный контрольный пример, заведомо выпуклый и невписанный.
+    return [(0.0, 0.0), (4.0, 0.0), (5.0, 2.0), (0.0, 3.0)]
+
+
+def visual_angle_between(u, v):
+    """Возвращает меньший угол между ненулевыми векторами в радианах."""
+    dot = u[0] * v[0] + u[1] * v[1]
+    product = math.hypot(*u) * math.hypot(*v)
+    if product == 0:
+        return 0.0
+    cosine = max(-1.0, min(1.0, dot / product))
+    return math.acos(cosine)
+
+
+def visual_pack_triangles(triangles, display_scale=1.0, gap=1.2):
+    """Расставляет треугольники рядом, сохраняя их форму и заданный масштаб."""
+    packed = []
+    cursor = 0.0
+    for triangle in triangles:
+        scaled = [(x * display_scale, y * display_scale) for x, y in triangle]
+        min_x = min(p[0] for p in scaled)
+        max_x = max(p[0] for p in scaled)
+        min_y = min(p[1] for p in scaled)
+        moved = [(x + cursor - min_x, y - min_y) for x, y in scaled]
+        packed.append(moved)
+        cursor += (max_x - min_x) + gap
+    return packed
+
+
+def visual_circumcircle(points):
+    """Окружность, проходящая через первые три точки, если она существует."""
+    return circumcircle_three(points[0], points[1], points[2])
+
+
+def visual_proof_geometry(points):
+    """Готовит координаты и длины для трёх масштабированных треугольников.
+
+    Исходный выпуклый четырёхугольник имеет вершины P-Q-R-S по порядку.
+    Обозначения пользователя:
+        a = PQ, b = QR, A = RS, B = SP;
+        c = QS, C = PR.
+
+    Берём три треугольника:
+        a·ΔQRS: стороны ab, aA, ac;
+        b·ΔPQS: стороны ab, bB, bc;
+        c·ΔPQR: стороны ac, bc, cC.
+
+    После совмещения равных пар ab=ba, ac=ca, bc=cb
+    остаются стороны aA, bB, cC. В программе они подписываются Aa, Bb, Cc.
+    """
+    P, Q, R, S = points
+    a, b, A, B = distance(P, Q), distance(Q, R), distance(R, S), distance(S, P)
+    c, C = distance(Q, S), distance(P, R)
+
+    # Диагональ QS делит угол PQR на два угла:
+    # theta1 = угол RQS, theta2 = угол SQP.
+    qr = (R[0] - Q[0], R[1] - Q[1])
+    qs = (S[0] - Q[0], S[1] - Q[1])
+    qp = (P[0] - Q[0], P[1] - Q[1])
+    theta1 = visual_angle_between(qr, qs)
+    theta2 = visual_angle_between(qs, qp)
+    theta = theta1 + theta2
+
+    # Первый исходный треугольник ΔQRS: QR=b, QS=c, угол между ними theta1.
+    raw1 = [(0.0, 0.0), (b, 0.0), (c * math.cos(theta1), c * math.sin(theta1))]
+
+    # Второй исходный треугольник ΔPQS: QP=a, QS=c, угол theta2.
+    # Для раздельного рисунка кладём QS ниже основания QP.
+    raw2 = [(0.0, 0.0), (a, 0.0), (c * math.cos(theta2), -c * math.sin(theta2))]
+
+    # Третий исходный треугольник ΔPQR: QP=a, QR=b, угол theta между ними.
+    raw3 = [(0.0, 0.0), (a, 0.0), (b * math.cos(theta), b * math.sin(theta))]
+
+    # Масштабируем треугольники соответственно в a, b и c раз.
+    # Теперь стороны имеют требуемые произведения длин.
+    scaled1 = [(x * a, y * a) for x, y in raw1]
+    scaled2 = [(x * b, y * b) for x, y in raw2]
+    scaled3 = [(x * c, y * c) for x, y in raw3]
+
+    # Нормируем размеры рисунков, не изменяя взаимные отношения сторон.
+    max_original = max(a, b, A, B, c, C)
+    raw_display_scale = 5.0 / max_original if max_original else 1.0
+    max_product = max(a * b, a * c, a * A, b * c, b * B, c * C)
+    product_display_scale = 5.0 / max_product if max_product else 1.0
+
+    separate_raw = visual_pack_triangles(
+        [raw1, raw2, raw3], raw_display_scale, gap=1.5
+    )
+    separate_scaled = visual_pack_triangles(
+        [scaled1, scaled2, scaled3], product_display_scale, gap=1.5
+    )
+
+    # Сборочная конфигурация.
+    # O — общий конец равных оснований ba=ab=ab.
+    # X — второй конец общего основания; его длина OX=ab.
+    # U лежит на луче ca, V — на луче cb.
+    O = (0.0, 0.0)
+    X = (a * b, 0.0)
+    U = (a * c * math.cos(theta1), a * c * math.sin(theta1))
+    V = (b * c * math.cos(theta2), -b * c * math.sin(theta2))
+
+    # Первый и второй треугольники имеют общее основание OX.
+    assembled1 = [O, X, U]   # a·ΔQRS
+    assembled2 = [O, X, V]   # b·ΔPQS
+
+    # Третий треугольник поворачиваем и переносим в угол UOV.
+    # Его стороны OU=ac и OV=bc совпадают с ca и cb.
+    assembled3 = [O, U, V]   # c·ΔPQR
+
+    # Все координаты сборочных треугольников переводим в единый экранный масштаб.
+    assembled_display = [
+        [(x * product_display_scale, y * product_display_scale) for x, y in triangle]
+        for triangle in (assembled1, assembled2, assembled3)
+    ]
+
+    # Остаточные отрезки после наложения равных частей:
+    # XU = aA, XV = bB, UV = cC.
+    residual = {"X": X, "U": U, "V": V}
+    residual_display = {
+        name: (point[0] * product_display_scale, point[1] * product_display_scale)
+        for name, point in residual.items()
+    }
+    residual_lengths = {
+        "Aa": distance(X, U),
+        "Bb": distance(X, V),
+        "Cc": distance(U, V),
+    }
+    products = {"Aa": a * A, "Bb": b * B, "Cc": c * C}
+
+    # Теорема Птолемея в пользовательских обозначениях: aA+bB=cC.
+    delta = a * A + b * B - c * C
+    tolerance = 1e-9 * max(1.0, a * A, b * B, c * C)
+    is_cyclic = abs(delta) <= tolerance
+
+    # Площадь треугольника XUV: ноль для вписанного четырёхугольника,
+    # положительна для невписанного выпуклого четырёхугольника.
+    area = abs(cross_product(X, U, V)) / 2.0
+
+    circle = visual_circumcircle(points)
+    circle_display = None
+    if circle:
+        center, radius = circle
+        cx = sum(p[0] for p in points) / 4.0
+        cy = sum(p[1] for p in points) / 4.0
+        span = max(
+            max(p[0] for p in points) - min(p[0] for p in points),
+            max(p[1] for p in points) - min(p[1] for p in points),
+            1.0,
+        )
+        scale = 7.0 / span
+        circle_display = [
+            ((center[0] + radius * math.cos(2 * math.pi * i / 180) - cx) * scale,
+             (center[1] + radius * math.sin(2 * math.pi * i / 180) - cy) * scale)
+            for i in range(181)
+        ]
+
+    xs = [p[0] for p in points]
+    ys = [p[1] for p in points]
+    center_x = sum(xs) / 4.0
+    center_y = sum(ys) / 4.0
+    original_span = max(max(xs) - min(xs), max(ys) - min(ys), 1.0)
+    original_scale = 7.0 / original_span
+    original_display = [
+        ((x - center_x) * original_scale, (y - center_y) * original_scale)
+        for x, y in points
+    ]
+
+    # Третий треугольник в кадре «ещё отдельно» ставим справа от первых двух.
+    t3_detached = separate_scaled[2]
+    first_two = [assembled1, assembled2]
+    first_two_points = [p for tri in first_two for p in tri]
+    max_x = max(p[0] for p in first_two_points) * product_display_scale
+    detached_scaled = [(x, y) for x, y in t3_detached]
+    min_x = min(p[0] for p in detached_scaled)
+    shift = max_x + 2.0 - min_x
+    detached_scaled = [(x + shift, y) for x, y in detached_scaled]
+
+    # Вычисления углов нужны для текстового пояснения совмещения.
+    return {
+        "points": points,
+        "lengths": {"a": a, "b": b, "A": A, "B": B, "c": c, "C": C},
+        "angles": {"theta1": theta1, "theta2": theta2, "theta": theta},
+        "raw_separate": separate_raw,
+        "scaled_separate": separate_scaled,
+        "assembled": [assembled1, assembled2, assembled3],
+        "assembled_display": assembled_display,
+        "detached_third": detached_scaled,
+        "residual": residual,
+        "residual_display": residual_display,
+        "residual_lengths": residual_lengths,
+        "products": products,
+        "delta": delta,
+        "tolerance": tolerance,
+        "is_cyclic": is_cyclic,
+        "area": area,
+        "product_scale": product_display_scale,
+        "original_display": original_display,
+        "circle_display": circle_display,
+    }
+
+
+def visual_empty_trace(
+    name="", color="#333333", width=2, mode="lines", dash="solid", point_count=4
+):
+    """Создаёт пустой Plotly-слой заданной длины.
+
+    В анимации число координат каждого слоя должно оставаться постоянным:
+    это помогает Plotly корректно перемещать точки между соседними кадрами.
+    """
+    return go.Scatter(
+        x=[None] * point_count,
+        y=[None] * point_count,
+        mode=mode,
+        name=name,
+        line=dict(color=color, width=width, dash=dash),
+        hoverinfo="skip",
+        showlegend=False,
+    )
+
+
+def visual_polygon_trace(triangle, name, color, fill_alpha=0.13):
+    """Треугольник с полупрозрачной заливкой; замыкаем линию четвёртой точкой."""
+    if triangle is None:
+        return visual_empty_trace(name=name, color=color)
+    closed = [triangle[0], triangle[1], triangle[2], triangle[0]]
+    rgb = tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
+    return go.Scatter(
+        x=[p[0] for p in closed],
+        y=[p[1] for p in closed],
+        mode="lines",
+        name=name,
+        fill="toself",
+        fillcolor=f"rgba({rgb[0]},{rgb[1]},{rgb[2]},{fill_alpha})",
+        line=dict(color=color, width=2),
+        hoverinfo="skip",
+        showlegend=False,
+    )
+
+
+def visual_segments_trace(segments, name, color, width=5, dash="solid"):
+    """Отрисовывает несколько отрезков одним цветом с разделителями None."""
+    xs, ys = [], []
+    for first, second in segments:
+        xs.extend([first[0], second[0], None])
+        ys.extend([first[1], second[1], None])
+    # В каждом кадре линии имеют одинаковое число координат (6).
+    # Если показан один отрезок, оставшиеся три позиции заполняются None.
+    while len(xs) < 6:
+        xs.append(None)
+        ys.append(None)
+    if not xs:
+        return visual_empty_trace(name, color, width, point_count=6)
+    return go.Scatter(
+        x=xs[:6], y=ys[:6], mode="lines", name=name,
+        line=dict(color=color, width=width, dash=dash),
+        hoverinfo="skip", showlegend=False,
+    )
+
+
+def visual_labels_trace(items, name="Обозначения", size=12):
+    """Показывает подписи в точках: каждый элемент (x, y, text, color)."""
+    if not items:
+        return go.Scatter(
+            x=[None] * 12, y=[None] * 12, text=[""] * 12,
+            mode="text", showlegend=False, hoverinfo="skip",
+        )
+    # Заполняем до фиксированной длины, чтобы Plotly легче анимировал кадры.
+    items = list(items)[:12]
+    while len(items) < 12:
+        items.append((None, None, "", "#333333"))
+    return go.Scatter(
+        x=[item[0] for item in items],
+        y=[item[1] for item in items],
+        text=[item[2] for item in items],
+        mode="text",
+        textposition="middle center",
+        textfont=dict(size=size, color=[item[3] for item in items], family="Arial"),
+        showlegend=False,
+        hoverinfo="skip",
+    )
+
+
+def visual_point_labels_trace(points, names):
+    """Буквенные подписи исходных вершин или сборочных точек."""
+    coords = list(points)
+    labels = list(names)
+    while len(coords) < 4:
+        coords.append((None, None))
+        labels.append("")
+    return go.Scatter(
+        x=[p[0] for p in coords[:4]],
+        y=[p[1] for p in coords[:4]],
+        text=labels[:4],
+        mode="markers+text",
+        textposition="top center",
+        marker=dict(size=9, color="#1769AA"),
+        textfont=dict(size=13, color="#174A75"),
+        showlegend=False,
+        hoverinfo="skip",
+    )
+
+
+def visual_triangle_labels(triangle, labels, colors=None):
+    """Координаты подписей у трёх сторон треугольника."""
+    if colors is None:
+        colors = ["#333333"] * 3
+    # Порядок сторон: 0-1, 0-2, 1-2.
+    pairs = [(0, 1), (0, 2), (1, 2)]
+    items = []
+    for label, color, (i, j) in zip(labels, colors, pairs):
+        p, q = triangle[i], triangle[j]
+        items.append(((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, label, color))
+    return items
+
+
+def visual_animation_frame(geometry, stage):
+    """Формирует фиксированный набор Plotly-слоёв для указанного этапа."""
+    blue = "#2563EB"    # цвет пары ba=ab
+    green = "#159447"   # цвет пары ca=ac
+    orange = "#E28A18"  # цвет пары cb=bc
+    red = "#C62828"     # остаток Aa
+    purple = "#8E44AD"  # остаток Bb
+    gold = "#B7791F"    # остаток Cc
+
+    empty = [
+        visual_empty_trace("a·ΔQRS", "#2878B5", point_count=4),
+        visual_empty_trace("b·ΔPQS", "#2A9D65", point_count=4),
+        visual_empty_trace("c·ΔPQR", "#D78B28", point_count=4),
+        visual_empty_trace("ba = ab", blue, 6, point_count=6),
+        visual_empty_trace("ca = ac", green, 6, point_count=6),
+        visual_empty_trace("cb = bc", orange, 6, point_count=6),
+        visual_empty_trace("Aa", red, 6, point_count=6),
+        visual_empty_trace("Bb", purple, 6, point_count=6),
+        visual_empty_trace("Cc", gold, 6, point_count=6),
+        visual_empty_trace("Остаточная фигура", "#444444", 2, point_count=4),
+        visual_empty_trace("Исходный четырёхугольник", "#333333", 3, point_count=5),
+        visual_empty_trace("Окружность", "#8A55B2", 2, point_count=181),
+        visual_empty_trace("Диагонали", "#D97706", 2, dash="dash", point_count=6),
+        visual_point_labels_trace([], []),
+        visual_labels_trace([]),
+    ]
+
+    P, Q, R, S = geometry["points"]
+    lengths = geometry["lengths"]
+    a, b, A, B, c, C = (
+        lengths["a"], lengths["b"], lengths["A"],
+        lengths["B"], lengths["c"], lengths["C"],
+    )
+    t1s, t2s, t3s = geometry["scaled_separate"]
+    t1a, t2a, t3a = geometry["assembled"]
+
+    # --------------------------------------------------------
+    # ЭТАП 1. Исходный четырёхугольник и его шесть длин.
+    # --------------------------------------------------------
+    if stage == 0:
+        orig = geometry["original_display"]
+        closed = orig + [orig[0]]
+        empty[10] = go.Scatter(
+            x=[p[0] for p in closed], y=[p[1] for p in closed],
+            mode="lines", line=dict(color="#333333", width=3),
+            name="Исходный четырёхугольник", showlegend=False,
+        )
+        if geometry["circle_display"]:
+            circle = geometry["circle_display"]
+            empty[11] = go.Scatter(
+                x=[p[0] for p in circle], y=[p[1] for p in circle],
+                mode="lines", line=dict(color="#8A55B2", width=2, dash="dash"),
+                name="Окружность через P,Q,R", showlegend=False,
+            )
+        # Диагонали QS=c и PR=C.
+        empty[12] = visual_segments_trace(
+            [(orig[1], orig[3]), (orig[0], orig[2])],
+            "Диагонали c и C", "#D97706", 2, "dash"
+        )
+        empty[13] = visual_point_labels_trace(orig, ["P", "Q", "R", "S"])
+        label_items = [
+            (*visual_midpoint(orig[0], orig[1]), f"a={a:.2f}", "#1769AA"),
+            (*visual_midpoint(orig[1], orig[2]), f"b={b:.2f}", "#1769AA"),
+            (*visual_midpoint(orig[2], orig[3]), f"A={A:.2f}", "#1769AA"),
+            (*visual_midpoint(orig[3], orig[0]), f"B={B:.2f}", "#1769AA"),
+            (*visual_midpoint(orig[1], orig[3]), f"c={c:.2f}", "#D97706"),
+            (*visual_midpoint(orig[0], orig[2]), f"C={C:.2f}", "#D97706"),
+        ]
+        empty[14] = visual_labels_trace(label_items)
+
+    # --------------------------------------------------------
+    # ЭТАПЫ 2 и 3. Три исходных треугольника отдельно и масштабирование.
+    # --------------------------------------------------------
+    elif stage in (1, 2, 3):
+        if stage == 1:
+            tris = geometry["raw_separate"]
+            edge_labels = [
+                ["b", "c", "A"],
+                ["a", "c", "B"],
+                ["a", "b", "C"],
+            ]
+        else:
+            tris = geometry["scaled_separate"]
+            edge_labels = [
+                ["ba", "ca", "Aa"],
+                ["ab", "cb", "Bb"],
+                ["ac", "bc", "Cc"],
+            ]
+
+        empty[0] = visual_polygon_trace(tris[0], "a·ΔQRS", "#2878B5")
+        empty[1] = visual_polygon_trace(tris[1], "b·ΔPQS", "#2A9D65")
+        empty[2] = visual_polygon_trace(tris[2], "c·ΔPQR", "#D78B28")
+
+        label_items = []
+        if stage == 3:
+            # Цвет подписи каждой стороны согласован с цветом её равной пары.
+            edge_colors = [
+                [blue, green, "#C62828"],
+                [blue, orange, "#8E44AD"],
+                [green, orange, "#B7791F"],
+            ]
+        else:
+            edge_colors = [["#333333"] * 3] * 3
+
+        for tri, labels, colors in zip(tris, edge_labels, edge_colors):
+            label_items.extend(visual_triangle_labels(tri, labels, colors))
+        empty[14] = visual_labels_trace(label_items, size=12)
+
+        if stage == 3:
+            # Выделяем одинаковые произведения одинаковыми цветами.
+            # Стороны в каждом треугольнике идут в порядке 0-1, 0-2, 1-2.
+            first, second, third = tris
+            empty[3] = visual_segments_trace(
+                [(first[0], first[1]), (second[0], second[1])],
+                "ba = ab", blue, 6
+            )
+            empty[4] = visual_segments_trace(
+                [(first[0], first[2]), (third[0], third[1])],
+                "ca = ac", green, 6
+            )
+            empty[5] = visual_segments_trace(
+                [(second[0], second[2]), (third[0], third[2])],
+                "cb = bc", orange, 6
+            )
+
+    # --------------------------------------------------------
+    # ЭТАП 4. Совмещаем первый и второй треугольники по ba=ab.
+    # Третий пока расположен отдельно.
+    # --------------------------------------------------------
+    elif stage == 4:
+        first, second = geometry["assembled_display"][:2]
+        third = geometry["detached_third"]
+        empty[0] = visual_polygon_trace(first, "a·ΔQRS", "#2878B5", 0.10)
+        empty[1] = visual_polygon_trace(second, "b·ΔPQS", "#2A9D65", 0.10)
+        empty[2] = visual_polygon_trace(third, "c·ΔPQR — отдельно", "#D78B28", 0.10)
+        empty[3] = visual_segments_trace([(first[0], first[1])], "ba = ab", blue, 7)
+        empty[4] = visual_segments_trace(
+            [(first[0], first[2]), (third[0], third[1])], "ca и ac", green, 6
+        )
+        empty[5] = visual_segments_trace(
+            [(second[0], second[2]), (third[0], third[2])], "cb и bc", orange, 6
+        )
+        label_items = [
+            (*visual_midpoint(first[0], first[1]), "ba = ab", blue),
+            (*visual_midpoint(first[0], first[2]), "ca", green),
+            (*visual_midpoint(second[0], second[2]), "cb", orange),
+            (*visual_midpoint(first[1], first[2]), "Aa", red),
+            (*visual_midpoint(second[1], second[2]), "Bb", purple),
+            (*visual_midpoint(third[0], third[1]), "ac", green),
+            (*visual_midpoint(third[0], third[2]), "bc", orange),
+            (*visual_midpoint(third[1], third[2]), "Cc", gold),
+        ]
+        empty[13] = visual_point_labels_trace(
+            [first[0], first[1], first[2], second[2]], ["O", "X", "U", "V"]
+        )
+        empty[14] = visual_labels_trace(label_items)
+
+    # --------------------------------------------------------
+    # ЭТАП 5. Совмещаем третий треугольник с углом между ca и cb.
+    # --------------------------------------------------------
+    elif stage == 5:
+        first, second, third = geometry["assembled_display"]
+        empty[0] = visual_polygon_trace(first, "a·ΔQRS", "#2878B5", 0.08)
+        empty[1] = visual_polygon_trace(second, "b·ΔPQS", "#2A9D65", 0.08)
+        empty[2] = visual_polygon_trace(third, "c·ΔPQR", "#D78B28", 0.08)
+        empty[3] = visual_segments_trace(
+            [(first[0], first[1]), (second[0], second[1])], "ba = ab", blue, 7
+        )
+        empty[4] = visual_segments_trace(
+            [(first[0], first[2]), (third[0], third[1])], "ca = ac", green, 7
+        )
+        empty[5] = visual_segments_trace(
+            [(second[0], second[2]), (third[0], third[2])], "cb = bc", orange, 7
+        )
+        theta1 = geometry["angles"]["theta1"]
+        theta2 = geometry["angles"]["theta2"]
+        angle_radius = 0.32 * min(a * c, b * c) * geometry["product_scale"]
+        angle_middle = (theta1 - theta2) / 2.0
+        angle_label_point = (
+            angle_radius * math.cos(angle_middle),
+            angle_radius * math.sin(angle_middle),
+        )
+        label_items = [
+            (*visual_midpoint(first[0], first[1]), "ba = ab", blue),
+            (*visual_midpoint(first[0], first[2]), "ca = ac", green),
+            (*visual_midpoint(second[0], second[2]), "cb = bc", orange),
+            (*visual_midpoint(first[1], first[2]), "Aa", red),
+            (*visual_midpoint(second[1], second[2]), "Bb", purple),
+            (*visual_midpoint(third[1], third[2]), "Cc", gold),
+            (*angle_label_point, "θ₁ + θ₂", "#333333"),
+        ]
+        empty[13] = visual_point_labels_trace(
+            [first[0], first[1], first[2], second[2]], ["O", "X", "U", "V"]
+        )
+        empty[14] = visual_labels_trace(label_items)
+
+    # --------------------------------------------------------
+    # ЭТАПЫ 6 и 7. Показываем остаточную фигуру X-U-V.
+    # --------------------------------------------------------
+    elif stage in (6, 7):
+        residual = geometry["residual_display"]
+        X, U, V = residual["X"], residual["U"], residual["V"]
+
+        if not geometry["is_cyclic"]:
+            empty[9] = visual_polygon_trace(
+                [X, U, V], "Остаточный треугольник", "#D94B4B", 0.16
+            )
+
+        # На последнем кадре делаем оставшиеся отрезки чуть толще,
+        # чтобы визуально подчеркнуть итоговое равенство или неравенство.
+        final_width = 9 if stage == 7 else 6
+        empty[6] = visual_segments_trace([(X, U)], "Aa", red, final_width)
+        empty[7] = visual_segments_trace([(X, V)], "Bb", purple, final_width)
+        empty[8] = visual_segments_trace(
+            [(U, V)], "Cc", gold,
+            final_width if not geometry["is_cyclic"] else max(4, final_width - 2),
+            "solid" if not geometry["is_cyclic"] else "dash"
+        )
+
+        if geometry["is_cyclic"]:
+            label_items = [
+                (*visual_midpoint(X, U), "Aa", red),
+                (*visual_midpoint(X, V), "Bb", purple),
+                (*visual_midpoint(U, V), "Cc = Aa + Bb", gold),
+            ]
+        else:
+            label_items = [
+                (*visual_midpoint(X, U), "Aa", red),
+                (*visual_midpoint(X, V), "Bb", purple),
+                (*visual_midpoint(U, V), "Cc", gold),
+            ]
+        empty[13] = visual_point_labels_trace([X, U, V], ["X", "U", "V"])
+        empty[14] = visual_labels_trace(label_items, size=13)
+
+    return empty
+
+
+def visual_animation_figure(geometry):
+    """Создаёт Plotly-анимацию с Play/Pause и ползунком из восьми этапов."""
+    final_title = (
+        "8. Вписанный случай: Aa + Bb = Cc"
+        if geometry["is_cyclic"]
+        else "8. Невписанный случай: Aa + Bb > Cc"
+    )
+    titles = [
+        "1. Исходный четырёхугольник P-Q-R-S",
+        "2. Выделяем три треугольника",
+        "3. Увеличиваем их в a, b и c раз",
+        "4. Одинаковые произведения выделены одинаковыми цветами",
+        "5. Совмещаем стороны ba и ab",
+        "6. Совмещаем ca с ac и cb с bc; углы при Q совпадают",
+        "7. Остаются отрезки Aa, Bb и Cc",
+        final_title,
+    ]
+
+    # Для каждого кадра строим диапазон координат; у всех кадров одинаковый
+    # масштаб осей, но центр и границы могут смещаться вместе с фигурами.
+    orig = geometry["original_display"]
+    stage_points = {
+        0: orig + (geometry["circle_display"] or []),
+        1: [p for tri in geometry["raw_separate"] for p in tri],
+        2: [p for tri in geometry["scaled_separate"] for p in tri],
+        3: [p for tri in geometry["scaled_separate"] for p in tri],
+        4: [p for tri in geometry["assembled_display"][:2] for p in tri]
+             + geometry["detached_third"],
+        5: [p for tri in geometry["assembled_display"] for p in tri],
+        6: list(geometry["residual_display"].values()),
+        7: list(geometry["residual_display"].values()),
+    }
+
+    def axis_ranges(points):
+        xs = [p[0] for p in points]
+        ys = [p[1] for p in points]
+        span = max(max(xs) - min(xs), max(ys) - min(ys), 1.0)
+        cx = (max(xs) + min(xs)) / 2
+        cy = (max(ys) + min(ys)) / 2
+        half = span / 2 + 0.8
+        return [cx - half, cx + half], [cy - half, cy + half]
+
+    frame_list = []
+    initial_data = None
+    for stage in range(8):
+        x_range, y_range = axis_ranges(stage_points[stage])
+        # На финальном кадре дополнительно показываем итоговую формулу прямо
+        # над остаточной фигурой; на предыдущих кадрах аннотаций нет.
+        annotations = []
+        if stage == 7:
+            formula_text = "<b>Aa + Bb = Cc</b>" if geometry["is_cyclic"] else "<b>Aa + Bb &gt; Cc</b>"
+            annotations = [dict(
+                x=0.5, y=0.96, xref="paper", yref="paper",
+                text=formula_text, showarrow=False,
+                font=dict(size=20, color="#222222"),
+            )]
+
+        frame_list.append(go.Frame(
+            name=f"step_{stage + 1}",
+            data=visual_animation_frame(geometry, stage),
+            traces=list(range(15)),
+            layout=go.Layout(
+                title=titles[stage],
+                xaxis=dict(range=x_range, scaleanchor="y", scaleratio=1),
+                yaxis=dict(range=y_range),
+                annotations=annotations,
+            ),
+        ))
+        if stage == 0:
+            initial_data = visual_animation_frame(geometry, 0)
+
+    fig = go.Figure(data=initial_data, frames=frame_list)
+    x_range, y_range = axis_ranges(stage_points[0])
+
+    fig.update_layout(
+        title=titles[0],
+        height=660,
+        template="plotly_white",
+        margin=dict(l=25, r=25, t=75, b=115),
+        showlegend=False,
+        xaxis=dict(range=x_range, scaleanchor="y", scaleratio=1, visible=False),
+        yaxis=dict(range=y_range, visible=False),
+        annotations=[],
+        updatemenus=[dict(
+            type="buttons",
+            showactive=False,
+            x=0.02, y=-0.15,
+            xanchor="left", yanchor="top",
+            buttons=[
+                dict(
+                    label="▶ Воспроизвести",
+                    method="animate",
+                    args=[None, {
+                        "frame": {"duration": 1500, "redraw": True},
+                        "transition": {"duration": 650},
+                        "fromcurrent": True,
+                        "mode": "immediate",
+                    }],
+                ),
+                dict(
+                    label="Ⅱ Пауза",
+                    method="animate",
+                    args=[[None], {
+                        "frame": {"duration": 0, "redraw": False},
+                        "transition": {"duration": 0},
+                        "mode": "immediate",
+                    }],
+                ),
+            ],
+        )],
+        sliders=[dict(
+            active=0,
+            x=0.20, y=-0.15, len=0.77,
+            currentvalue=dict(prefix="Этап: ", visible=True),
+            pad=dict(t=35),
+            steps=[dict(
+                method="animate",
+                label=str(i + 1),
+                args=[[f"step_{i + 1}"], {
+                    "mode": "immediate",
+                    "frame": {"duration": 0, "redraw": True},
+                    "transition": {"duration": 0},
+                }],
+            ) for i in range(8)],
+        )],
+    )
+    return fig
+
+
+def tab_visual_proof():
+    """Первая вкладка: сравнение вписанного и невписанного случаев через анимацию."""
+    st.subheader("Визуальное доказательство теоремы Птолемея")
+    st.markdown(
+        "Берём три треугольника исходного четырёхугольника, увеличиваем их "
+        "в **a**, **b** и **c** раз и совмещаем равные отрезки. "
+        "Последовательность одинакова для обоих случаев; меняется только "
+        "исходный четырёхугольник и конечный результат."
+    )
+
+    mode = st.radio(
+        "Исходная фигура",
+        ["Вписанный четырёхугольник", "Невписанный выпуклый четырёхугольник"],
+        horizontal=True,
+        key="visual_proof_mode",
+    )
+
+    changed = (
+        "visual_proof_saved_mode" not in st.session_state
+        or st.session_state["visual_proof_saved_mode"] != mode
+    )
+    if changed:
+        st.session_state["visual_proof_points"] = (
+            visual_random_cyclic_quad()
+            if mode == "Вписанный четырёхугольник"
+            else visual_random_noncyclic_quad()
+        )
+        st.session_state["visual_proof_saved_mode"] = mode
+
+    if st.button("Сгенерировать другой четырёхугольник", key="new_visual_proof"):
+        st.session_state["visual_proof_points"] = (
+            visual_random_cyclic_quad()
+            if mode == "Вписанный четырёхугольник"
+            else visual_random_noncyclic_quad()
+        )
+
+    points = st.session_state["visual_proof_points"]
+    geometry = visual_proof_geometry(points)
+    a, b, A, B, c, C = (
+        geometry["lengths"][name] for name in ("a", "b", "A", "B", "c", "C")
+    )
+
+    with st.expander("Обозначения исходного четырёхугольника", expanded=True):
+        st.markdown("Вершины идут по порядку **P–Q–R–S**.")
+        st.latex(r"a=PQ,\quad b=QR,\quad A=RS,\quad B=SP")
+        st.latex(r"c=QS,\quad C=PR")
+        st.markdown("Из него выделяются три треугольника:")
+        st.latex(r"a\cdot\triangle QRS,\qquad b\cdot\triangle PQS,\qquad c\cdot\triangle PQR")
+        st.markdown("Совмещаем пары равных отрезков:")
+        st.latex(r"ba=ab,\qquad ca=ac,\qquad cb=bc")
+        st.markdown("Остаются три отрезка:")
+        st.latex(r"Aa=aA,\qquad Bb=bB,\qquad Cc=cC")
+
+    st.caption(
+        "Нажмите «Воспроизвести» под рисунком, чтобы запустить анимацию. "
+        "Можно остановить её кнопкой «Пауза» или вручную выбрать любой этап ползунком."
+    )
+
+    fig = visual_animation_figure(geometry)
+    st.plotly_chart(
+        fig,
+        use_container_width=True,
+        config={
+            "displaylogo": False,
+            "scrollZoom": True,
+            "responsive": True,
+            "toImageButtonOptions": {
+                "format": "png",
+                "filename": "vizualnoe_dokazatelstvo_ptolemeia",
+                "scale": 2,
+            },
+        },
+        key="visual_proof_animation",
+    )
+
+    # Показываем три остаточные длины в исходном масштабе (не в масштабе рисунка).
+    products = geometry["products"]
+    ca, cb, cc = st.columns(3)
+    ca.metric("Aa = a·A", f"{products['Aa']:.6f}")
+    cb.metric("Bb = b·B", f"{products['Bb']:.6f}")
+    cc.metric("Cc = c·C", f"{products['Cc']:.6f}")
+
+    st.markdown("### Заключительный результат")
+    if geometry["is_cyclic"]:
+        st.success(
+            "Вписанный случай: после совмещения X, U и V лежат на одной прямой. "
+            "Остаточная треугольная фигура вырождается в отрезок."
+        )
+        st.latex(r"Aa+Bb=Cc")
+        st.write(
+            f"{products['Aa']:.6f} + {products['Bb']:.6f} "
+            f"= {products['Cc']:.6f}"
+        )
+    else:
+        st.info(
+            "Невписанный выпуклый случай: после совмещения отрезки "
+            "Aa, Bb и Cc образуют невырожденный треугольник."
+        )
+        st.latex(r"Aa+Bb>Cc")
+        st.write(
+            f"{products['Aa']:.6f} + {products['Bb']:.6f} "
+            f"> {products['Cc']:.6f}"
+        )
+
+    st.markdown("### Почему совпадает угол третьего треугольника?")
+    st.write(
+        "Диагональ QS делит угол PQR на два угла: ∠RQS и ∠SQP. "
+        "После совмещения первого и второго треугольников отрезки ca и cb "
+        "образуют сумму этих углов. В третьем треугольнике угол между "
+        "сторонами ac и bc равен исходному ∠RQP. Поэтому третий треугольник "
+        "можно совместить по двум сторонам и углу между ними."
+    )
+    st.latex(r"\angle RQS+\angle SQP=\angle RQP")
+
+    with st.expander("Подробная последовательность построения"):
+        st.markdown(
+            """
+            1. **Исходный четырёхугольник.** Вершины идут в порядке P–Q–R–S; стороны обозначены a, b, A, B, диагонали — c и C.
+            2. **Выделяем три треугольника.** Берём ΔQRS, ΔPQS и ΔPQR.
+            3. **Масштабируем.** Первый треугольник увеличиваем в a раз, второй — в b раз, третий — в c раз.
+            4. **Выделяем совпадающие произведения.** Получаем пары ba=ab, ca=ac, cb=bc; каждая пара имеет одинаковый цвет.
+            5. **Совмещаем первый и второй треугольники.** Накладываем равные стороны ba и ab. Оставшиеся направления ca и cb образуют угол, равный ∠RQP.
+            6. **Совмещаем третий треугольник.** Его стороны ac и bc совпадают соответственно с ca и cb, потому что совпадают две стороны и угол между ними.
+            7. **Рассматриваем остаток.** Остаются отрезки Aa, Bb и Cc. Их длины равны соответственно aA, bB и cC.
+            8. **Сравниваем два случая.** Для вписанного четырёхугольника остаток вырождается в прямой отрезок: Aa+Bb=Cc. Для невписанного выпуклого четырёхугольника остаётся треугольник: Aa+Bb>Cc.
+            """
+        )
+
+# ============================================================
+# 9. ГЛАВНОЕ МЕНЮ: ШЕСТЬ РАЗДЕЛОВ
 # ============================================================
 
 tabs = st.tabs([
+    "Визуальное доказательство",
     "Теорема Птолемея",
     "Неравенство Птолемея",
     "Перемещение вершины",
@@ -759,14 +1635,16 @@ tabs = st.tabs([
 ])
 
 with tabs[0]:
-    tab_theorem()
+    tab_visual_proof()
 with tabs[1]:
-    tab_inequality()
+    tab_theorem()
 with tabs[2]:
-    tab_moving()
+    tab_inequality()
 with tabs[3]:
-    tab_pythagoras()
+    tab_moving()
 with tabs[4]:
+    tab_pythagoras()
+with tabs[5]:
     tab_trigonometry()
 
 st.divider()
