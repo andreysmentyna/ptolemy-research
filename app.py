@@ -1329,42 +1329,174 @@ def visual_animation_frame(geometry, stage):
         empty[14] = visual_labels_trace(label_items)
 
     # --------------------------------------------------------
-    # ЭТАПЫ 6 и 7. Показываем остаточную фигуру X-U-V.
+    # ЭТАП 7. Показываем остаточную фигуру X-U-V в исходной сборке.
+    #
+    # Для вписанного четырёхугольника X, U, V лежат на одной прямой.
+    # Для невписанного четырёхугольника они образуют обычный треугольник.
     # --------------------------------------------------------
-    elif stage in (6, 7):
+    elif stage == 6:
         residual = geometry["residual_display"]
         X, U, V = residual["X"], residual["U"], residual["V"]
 
         if not geometry["is_cyclic"]:
+            # Полупрозрачная заливка подчёркивает невырожденный остаточный треугольник.
             empty[9] = visual_polygon_trace(
                 [X, U, V], "Остаточный треугольник", "#D94B4B", 0.16
             )
+            # Три стороны треугольника имеют длины Aa, Bb и Cc.
+            empty[6] = visual_segments_trace([(X, U)], "Aa", red, 7)
+            empty[7] = visual_segments_trace([(X, V)], "Bb", purple, 7)
+            empty[8] = visual_segments_trace([(U, V)], "Cc", gold, 7)
+        else:
+            # Вписанный случай: X, U, V коллинеарны.
+            # Показываем общий отрезок Cc тонкой пунктирной линией,
+            # а части Aa и Bb — более толстыми цветными линиями поверх него.
+            empty[8] = visual_segments_trace(
+                [(U, V)], "Cc = Aa + Bb", gold, 3, "dash"
+            )
+            empty[6] = visual_segments_trace([(X, U)], "Aa", red, 7)
+            empty[7] = visual_segments_trace([(X, V)], "Bb", purple, 7)
 
-        # На последнем кадре делаем оставшиеся отрезки чуть толще,
-        # чтобы визуально подчеркнуть итоговое равенство или неравенство.
-        final_width = 9 if stage == 7 else 6
-        empty[6] = visual_segments_trace([(X, U)], "Aa", red, final_width)
-        empty[7] = visual_segments_trace([(X, V)], "Bb", purple, final_width)
-        empty[8] = visual_segments_trace(
-            [(U, V)], "Cc", gold,
-            final_width if not geometry["is_cyclic"] else max(4, final_width - 2),
-            "solid" if not geometry["is_cyclic"] else "dash"
+        # Подписи точек помогают увидеть геометрическую сборку.
+        empty[13] = visual_point_labels_trace([X, U, V], ["X", "U", "V"])
+        empty[14] = visual_labels_trace([])
+
+    # --------------------------------------------------------
+    # ЭТАП 8. Разносим отрезки для прямого сравнения длин.
+    #
+    # Верхняя горизонтальная строка:
+    #       Aa затем Bb (два отрезка стоят вплотную друг к другу).
+    #
+    # Нижняя горизонтальная строка:
+    #       Cc начинается на той же вертикали, что и верхняя строка.
+    #
+    # Перенос и поворот отрезков не меняют их длины.
+    # Для вписанного случая правые концы совпадают.
+    # Для невписанного сумма Aa+Bb длиннее Cc.
+    # --------------------------------------------------------
+    elif stage == 7:
+        products = geometry["products"]
+
+        # Масштаб выбираем так, чтобы верхняя сумма занимала около 7 условных единиц.
+        # Один и тот же масштаб применяется ко всем трём отрезкам.
+        total_upper = products["Aa"] + products["Bb"]
+        lower_length = products["Cc"]
+        maximum_length = max(total_upper, lower_length, 1e-12)
+        comparison_scale = 7.0 / maximum_length
+
+        length_Aa = products["Aa"] * comparison_scale
+        length_Bb = products["Bb"] * comparison_scale
+        length_Cc = products["Cc"] * comparison_scale
+
+        # Обе строки начинаются в точках с x=0.
+        # Aa и Bb расположены сверху, Cc — снизу.
+        start_x = 0.0
+        upper_y = 1.45
+        lower_y = -1.45
+
+        # Стык Aa и Bb — конец первого и начало второго отрезка.
+        split_x = start_x + length_Aa
+        upper_end_x = split_x + length_Bb
+        lower_end_x = start_x + length_Cc
+
+        # Координаты концов трёх горизонтальных отрезков.
+        top_start = (start_x, upper_y)
+        top_split = (split_x, upper_y)
+        top_end = (upper_end_x, upper_y)
+        bottom_start = (start_x, lower_y)
+        bottom_end = (lower_end_x, lower_y)
+
+        # Верхний составной отрезок Aa+Bb — две соседние цветные части.
+        empty[6] = visual_segments_trace(
+            [(top_start, top_split)], "Aa", red, 9
+        )
+        empty[7] = visual_segments_trace(
+            [(top_split, top_end)], "Bb", purple, 9
         )
 
+        # Нижний отрезок Cc начинается точно под началом Aa.
+        empty[8] = visual_segments_trace(
+            [(bottom_start, bottom_end)], "Cc", gold, 9
+        )
+
+        # Вертикальные отметки начала и правых концов.
+        # Они помогают сразу сравнить, совпадают ли конечные точки.
+        marker_xs = [
+            (start_x, lower_y - 0.20, upper_y + 0.20),
+            (upper_end_x, upper_y - 0.20, upper_y + 0.20),
+            (lower_end_x, lower_y - 0.20, lower_y + 0.20),
+        ]
+        marker_xs = [
+            (start_x, lower_y - 0.20, upper_y + 0.20),
+            (upper_end_x, upper_y - 0.20, upper_y + 0.20),
+            (lower_end_x, lower_y - 0.20, lower_y + 0.20),
+        ]
+
+        marker_x = [marker_xs[0][0], marker_xs[0][0], None]
+        marker_y = [marker_xs[0][1], marker_xs[0][2], None]
+        for x_mark, y_low, y_high in marker_xs[1:]:
+            marker_x.extend([x_mark, x_mark, None])
+            marker_y.extend([y_low, y_high, None])
+
+        empty[9] = go.Scatter(
+            x=marker_x,
+            y=marker_y,
+            mode="lines",
+            line=dict(color="#555555", width=2, dash="dash"),
+            hoverinfo="skip",
+            showlegend=False,
+        )
+
+        # В невписанном случае показываем промежуток между концом Cc
+        # и концом суммы Aa+Bb. Для вписанного случая этот промежуток нулевой.
+        if not geometry["is_cyclic"]:
+            empty[10] = go.Scatter(
+                x=[lower_end_x, upper_end_x],
+                y=[0.0, 0.0],
+                mode="lines",
+                line=dict(color="#555555", width=3, dash="dot"),
+                hoverinfo="skip",
+                showlegend=False,
+            )
+
+        # Подписи не закрывают линии: Aa и Bb над верхней строкой,
+        # Cc над нижней, а разность — между строками.
+        label_x = [
+            start_x + length_Aa / 2,
+            split_x + length_Bb / 2,
+            start_x + length_Cc / 2,
+        ]
+        label_y = [
+            upper_y + 0.34,
+            upper_y + 0.34,
+            lower_y + 0.34,
+        ]
+        label_text = ["Aa", "Bb", "Cc"]
+        label_colors = [red, purple, gold]
+
         if geometry["is_cyclic"]:
-            label_items = [
-                (*visual_midpoint(X, U), "Aa", red),
-                (*visual_midpoint(X, V), "Bb", purple),
-                (*visual_midpoint(U, V), "Cc = Aa + Bb", gold),
-            ]
+            label_x.append(upper_end_x)
+            label_y.append(0.0)
+            label_text.append("правые концы совпадают")
+            label_colors.append("#333333")
         else:
-            label_items = [
-                (*visual_midpoint(X, U), "Aa", red),
-                (*visual_midpoint(X, V), "Bb", purple),
-                (*visual_midpoint(U, V), "Cc", gold),
-            ]
-        empty[13] = visual_point_labels_trace([X, U, V], ["X", "U", "V"])
-        empty[14] = visual_labels_trace(label_items, size=13)
+            difference = total_upper - lower_length
+            label_x.append((lower_end_x + upper_end_x) / 2)
+            label_y.append(0.0)
+            label_text.append(f"разность = {difference:.3f}")
+            label_colors.append("#333333")
+
+        empty[13] = visual_point_labels_trace([], [])
+        empty[14] = go.Scatter(
+            x=label_x,
+            y=label_y,
+            text=label_text,
+            mode="text",
+            textposition="middle center",
+            textfont=dict(size=15, color=label_colors, family="Arial"),
+            hoverinfo="skip",
+            showlegend=False,
+        )
 
     return empty
 
@@ -1372,9 +1504,9 @@ def visual_animation_frame(geometry, stage):
 def visual_animation_figure(geometry):
     """Создаёт Plotly-анимацию с Play/Pause и ползунком из восьми этапов."""
     final_title = (
-        "8. Вписанный случай: Aa + Bb = Cc"
+        "8. Сравнение длин: Aa + Bb = Cc"
         if geometry["is_cyclic"]
-        else "8. Невписанный случай: Aa + Bb > Cc"
+        else "8. Сравнение длин: Aa + Bb > Cc"
     )
     titles = [
         "1. Исходный четырёхугольник P-Q-R-S",
@@ -1383,7 +1515,7 @@ def visual_animation_figure(geometry):
         "4. Одинаковые произведения выделены одинаковыми цветами",
         "5. Совмещаем стороны ba и ab",
         "6. Совмещаем ca с ac и cb с bc; углы при Q совпадают",
-        "7. Остаются отрезки Aa, Bb и Cc",
+        "7. Остаточная фигура XUV: треугольник или прямая",
         final_title,
     ]
 
@@ -1399,7 +1531,20 @@ def visual_animation_figure(geometry):
              + geometry["detached_third"],
         5: [p for tri in geometry["assembled_display"] for p in tri],
         6: list(geometry["residual_display"].values()),
-        7: list(geometry["residual_display"].values()),
+        7: [
+            (0.0, 1.45),
+            (7.0, 1.45),
+            (0.0, -1.45),
+            (
+                7.0 * geometry["products"]["Cc"]
+                / max(
+                    geometry["products"]["Aa"] + geometry["products"]["Bb"],
+                    geometry["products"]["Cc"],
+                    1e-12,
+                ),
+                -1.45,
+            ),
+        ],
     }
 
     def axis_ranges(points):
@@ -1552,10 +1697,10 @@ def tab_visual_proof():
         st.latex(r"Aa=aA,\qquad Bb=bB,\qquad Cc=cC")
 
     st.caption(
-        "Нажмите «Воспроизвести» под рисунком, чтобы запустить анимацию. "
-        "Можно остановить её кнопкой «Пауза» или вручную выбрать этап ползунком. "
-        "Подписи длин вынесены из чертежа в цветовую легенду ниже, поэтому "
-        "линии и углы остаются открытыми и не перекрываются текстом."
+        "На 7-м этапе показана остаточная фигура в исходной геометрической сборке. "
+        "На 8-м этапе отрезки переносятся на две горизонтальные строки только "
+        "для сравнения длин: сверху последовательно расположены Aa и Bb, "
+        "снизу — Cc. Все длины при переносе сохраняются."
     )
 
     fig = visual_animation_figure(geometry)
@@ -1614,6 +1759,14 @@ def tab_visual_proof():
         "В первом кадре обозначения исходных сторон такие: "
         "a = PQ, b = QR, A = RS, B = SP; диагонали c = QS и C = PR. "
         "В последующих кадрах цвет показывает, какие произведения длин совпадают."
+    )
+
+    st.markdown("**Что показывает восьмой этап?**")
+    st.write(
+        "Отрезки Aa и Bb перенесены наверх и поставлены последовательно, "
+        "а Cc перенесён вниз. Обе строки начинаются на одной вертикали. "
+        "Для вписанного четырёхугольника правые концы совпадают. "
+        "Для невписанного верхняя сумма Aa + Bb выступает вправо."
     )
 
     # Показываем три остаточные длины в исходном масштабе (не в масштабе рисунка).
